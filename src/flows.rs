@@ -74,8 +74,20 @@ pub fn keygen(
     ensure!(answer.trim().eq_ignore_ascii_case("y"), "cancelled");
 
     for (id, name) in &connected {
-        if name.is_none() {
-            name_device(wallet, devices, ui, *id)?;
+        match name {
+            // The firmware only saves a device's name when keygen finalizes, from the pending name
+            // set by a Naming preview. Send every already-named device its current name so it has
+            // one to save; otherwise it panics at finalize with "must have named device before
+            // starting keygen" (device/src/esp32_run.rs:615).
+            Some(name) => {
+                let name = DeviceName::try_from(name.as_str())
+                    .map_err(|_| anyhow!("device name is too long"))?;
+                devices.send(CoordinatorSendMessage::to(
+                    *id,
+                    CoordinatorSendBody::Naming(NameCommand::Preview(name)),
+                ));
+            }
+            None => name_device(wallet, devices, ui, *id)?,
         }
     }
     wallet.note_names(&devices.connected())?;
