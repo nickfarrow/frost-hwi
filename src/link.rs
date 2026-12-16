@@ -137,9 +137,12 @@ impl Link {
         let port = self.ports.get_mut(name).expect("exists");
         let available = port.io.bytes_to_read()? as usize;
         if available > 0 {
+            // USB serial can deliver fewer bytes than `bytes_to_read` reported; `read` returns
+            // however many actually arrived, whereas `read_exact` would block until the 5s
+            // timeout and then drop the port.
             let mut buf = vec![0u8; available];
-            port.io.read_exact(&mut buf)?;
-            port.decoder.push(&buf);
+            let n = port.io.read(&mut buf)?;
+            port.decoder.push(&buf[..n]);
         }
 
         if let Handshake::AwaitingMagic { last_sent } = &mut port.handshake {
@@ -249,7 +252,13 @@ impl Link {
                     self.events.push_back(Event::Changed);
                 }
             }
-            DeviceSendBody::Debug { .. } => {}
+            DeviceSendBody::Debug { message } => {
+                let id = from.to_string();
+                eprintln!(
+                    "frost-hwi: device {} says: {message}",
+                    &id[..id.len().min(8)]
+                );
+            }
             body => self.events.push_back(Event::Message { from, body }),
         }
     }
